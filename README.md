@@ -1,6 +1,6 @@
 # DocuMind
 
-[![tests](https://github.com/Bhumi-dubey-16/docuMind/actions/workflows/tests.yml/badge.svg)](https://github.com/Bhumi-dubey-16/docuMind/actions/workflows/tests.yml)
+[![tests](https://github.com/Bhumi-dubey-16/docuMind-app/actions/workflows/tests.yml/badge.svg)](https://github.com/Bhumi-dubey-16/docuMind-app/actions/workflows/tests.yml)
 
 A question-answering assistant for company documents. It searches the documents, answers from what it finds, names its sources, and is instructed to say "I don't know" when they don't hold the answer.
 
