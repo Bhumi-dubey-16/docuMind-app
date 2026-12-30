@@ -1,4 +1,5 @@
 import os
+import sys
 from dotenv import load_dotenv
 from groq import Groq
 import json
@@ -15,7 +16,13 @@ from answer import CUTOFF
 load_dotenv()
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
-MCP_SERVER = StdioServerParameters(command="uv", args=["run", "mcp_server.py"], cwd=Path(__file__).parent)
+# The child process gets only what it needs. It does not inherit the API key or the login secret.
+MCP_SERVER = StdioServerParameters(
+    command=sys.executable,
+    args=["mcp_server.py"],
+    cwd=Path(__file__).parent,
+    env={k: os.environ[k] for k in ("READONLY_DATABASE_URL",) if k in os.environ},
+)
 
 async def call_mcp(name, inputs):
     async with stdio_client(MCP_SERVER) as (read, write):
@@ -77,7 +84,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "search_policy",
-            "description": "Search company policies: leave, expenses, laptops, passwords, work from home.",
+            "description": "Search the company's documents (handbook, policies and uploaded files) on any topic. Use it for every question that is not about one specific employee or ticket.",
             "parameters": {
                 "type": "object",
                 "properties": {

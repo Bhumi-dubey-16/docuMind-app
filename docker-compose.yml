@@ -13,5 +13,21 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
 
+  app:
+    build: .
+    depends_on:
+      - db
+    environment:
+      # Inside Docker the database is called "db" and listens on 5432
+      DATABASE_URL: postgresql://documind:${POSTGRES_PASSWORD}@db:5432/documind
+      READONLY_DATABASE_URL: postgresql://helper_reader:${READONLY_PASSWORD}@db:5432/documind
+      GROQ_API_KEY: ${GROQ_API_KEY:?Set GROQ_API_KEY in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - uploads:/app/uploads
+
 volumes:
   pgdata:
+  uploads:

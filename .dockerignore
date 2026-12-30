@@ -1,0 +1,13 @@
+.env
+.venv
+.git
+.github
+__pycache__
+uploads
+docs
+eval
+sample_docs
+tests
+imp 2
+score.py
+*.md
