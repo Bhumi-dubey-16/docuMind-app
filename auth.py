@@ -6,15 +6,28 @@ import bcrypt
 import jwt
 import psycopg
 from dotenv import load_dotenv
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator
+
+from ratelimit import Limiter
 
 load_dotenv()
 
 TOKEN_HOURS = 8
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)  # so we can answer 401 ourselves
+
+# 5 wrong passwords per email and 20 per address in 10 minutes; 5 new companies per address per hour
+failed_by_email = Limiter(5, 600)
+failed_by_ip = Limiter(20, 600)
+signups_by_ip = Limiter(5, 3600)
+TOO_MANY = "Too many attempts. Please wait a few minutes and try again."
+
+
+def client_ip(request: Request):
+    # Behind the Cloudflare tunnel the real address arrives in this header
+    return request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "unknown")
 
 
 def secret():
@@ -83,12 +96,16 @@ def connect():
 
 
 @router.post("/signup", status_code=201)
-def signup(body: Signup):
+def signup(body: Signup, request: Request):
     """Creates a new company and its first user.
 
     Joining a company that already exists is not allowed here. Otherwise anyone
     could type its name and read its documents. Use add_user.py for that.
     """
+    ip = client_ip(request)
+    if signups_by_ip.blocked(ip):
+        raise HTTPException(429, TOO_MANY)
+    signups_by_ip.add(ip)
     try:
         with connect() as conn:  # one transaction: both rows are saved, or neither
             company = conn.execute(
@@ -113,7 +130,10 @@ UNKNOWN_USER_HASH = hash_password("no such user")
 
 
 @router.post("/login")
-def login(body: Login):
+def login(body: Login, request: Request):
+    ip = client_ip(request)
+    if failed_by_email.blocked(body.email) or failed_by_ip.blocked(ip):
+        raise HTTPException(429, TOO_MANY)
     with connect() as conn:
         row = conn.execute(
             "SELECT user_id, company_id, password_hash FROM users WHERE email = %s",
@@ -121,5 +141,8 @@ def login(body: Login):
         ).fetchone()
     matches = check_password(body.password, row[2] if row else UNKNOWN_USER_HASH)
     if row is None or not matches:
+        failed_by_email.add(body.email)
+        failed_by_ip.add(ip)
         raise HTTPException(401, "Wrong email or password")  # never say which one
+    failed_by_email.clear(body.email)
     return {"token": make_token(row[0], row[1])}
