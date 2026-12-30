@@ -1,7 +1,10 @@
 from contextlib import asynccontextmanager
 import threading
 
+from pathlib import Path
+
 from fastapi import Depends, FastAPI
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from guardrails import safe_ask
 from auth import current_user, router
@@ -23,6 +26,11 @@ async def lifespan(app):
 app = FastAPI(lifespan=lifespan)
 app.include_router(router)    # adds /signup and /login
 app.include_router(documents_router)    # adds /upload
+
+@app.get("/", include_in_schema=False)
+def home():
+    # the one-page interface; it talks to the same endpoints as /docs
+    return FileResponse(Path(__file__).parent / "static" / "index.html")
 
 class Question(BaseModel):
     question: str

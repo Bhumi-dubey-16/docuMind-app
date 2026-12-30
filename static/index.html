@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DocuMind</title>
+<style>
+  :root {
+    --paper: #f3efe6;
+    --card: #faf7f0;
+    --ink: #1c1b18;
+    --soft: #6f6a5d;
+    --line: #d9d2c0;
+    --accent: #c8402a;
+    --ok: #3f6b4a;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+
+  /* Highlighting text: ink-teal, the complement of the vermilion accent, on paper-coloured letters */
+  ::selection { background: #1f5a57; color: #f6f1e4; }
+  ::-moz-selection { background: #1f5a57; color: #f6f1e4; }
+
+  /* paper grain: fine noise, no gradients */
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: 100; pointer-events: none;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .1 0 0 0 0 .09 0 0 0 0 .08 0 0 0 .09 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+    opacity: .4;
+  }
+
+  /* retrieval trace: what the search is doing, drawn as the background */
+  .trace { position: absolute; inset: 0; overflow: hidden; z-index: 0; pointer-events: none;
+    font: 11.5px/20px var(--mono); color: #e1d9c6; white-space: pre; user-select: none; transition: opacity .6s; }
+  .trace div { padding-left: 14px; transition: color .9s; }
+  .trace div.hit { color: rgba(200, 64, 42, .38); }
+  .hero { position: relative; overflow: hidden; }
+  .hero > :not(.trace) { position: relative; z-index: 1; }
+  main { position: relative; }
+  #thread, form.ask { position: relative; z-index: 1; }
+  #thread { background: transparent; }
+  main.talking .trace { opacity: 0; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--paper); color: var(--ink);
+    font: 16px/1.55 var(--serif);
+  }
+  button, input { font: inherit; color: inherit; }
+  .mono { font-family: var(--mono); font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--soft); }
+  [hidden] { display: none !important; }
+
+  /* ---------- login ---------- */
+  #auth { min-height: 100%; display: grid; grid-template-columns: 1.1fr 1fr; }
+  .hero { padding: 64px 56px; border-right: 1px solid var(--line); display: flex; flex-direction: column; justify-content: space-between; }
+  .hero h1 { font-size: clamp(44px, 6vw, 84px); line-height: .95; margin: 0 0 24px; font-weight: 400; letter-spacing: -.02em; }
+  .hero h1 em { color: var(--accent); font-style: italic; }
+  .hero p { max-width: 30em; color: var(--soft); font-size: 18px; margin: 0; }
+  .facts { display: grid; grid-template-columns: repeat(3, auto); gap: 8px 32px; justify-content: start; margin-top: 48px; }
+  .facts b { display: block; font: 400 34px/1 var(--serif); color: var(--ink); }
+  .facts span { display: block; margin-top: 6px; }
+  .formside { display: flex; align-items: center; justify-content: center; padding: 40px; }
+  form.card { width: 100%; max-width: 360px; }
+  .tabs { display: flex; gap: 20px; margin-bottom: 28px; border-bottom: 1px solid var(--line); }
+  .tabs button { background: none; border: 0; padding: 0 0 10px; cursor: pointer; color: var(--soft); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs button[aria-selected="true"] { color: var(--ink); border-color: var(--accent); }
+  label { display: block; margin: 0 0 18px; }
+  label span { display: block; margin-bottom: 4px; }
+  input[type=text], input[type=email], input[type=password] {
+    width: 100%; background: transparent; border: 0; border-bottom: 1px solid var(--ink);
+    padding: 6px 0; outline: none; border-radius: 0;
+  }
+  input:focus { border-bottom-color: var(--accent); box-shadow: 0 1px 0 var(--accent); }
+  .btn { background: var(--ink); color: var(--paper); border: 0; padding: 12px 22px; cursor: pointer; letter-spacing: .02em; }
+  .btn:hover { background: var(--accent); }
+  .btn:disabled { opacity: .5; cursor: wait; }
+  .err { color: var(--accent); min-height: 1.5em; margin: 10px 0 0; font-size: 14px; }
+
+  /* ---------- app ---------- */
+  #app { height: 100%; display: grid; grid-template-columns: 340px 1fr; }
+  aside { border-right: 1px solid var(--line); padding: 28px 24px; display: flex; flex-direction: column; gap: 24px; overflow: auto; }
+  .brand { font-size: 26px; letter-spacing: -.01em; }
+  .brand em { color: var(--accent); }
+  .who { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 12px 0; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .who strong { font-weight: 400; display: block; }
+  .link { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; color: var(--soft); font-size: 14px; }
+  .drop { border: 1px dashed var(--soft); padding: 18px; text-align: center; cursor: pointer; color: var(--soft); transition: .15s; }
+  .drop.over, .drop:hover { border-color: var(--accent); color: var(--accent); background: var(--card); }
+  .drop small { display: block; margin-top: 4px; }
+  ul.docs { list-style: none; margin: 0; padding: 0; }
+  ul.docs li { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+  ul.docs .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag { white-space: nowrap; }
+  .tag.ready { color: var(--ok); }
+  .tag.failed { color: var(--accent); }
+  .tag.processing::after, .tag.uploaded::after { content: ""; display: inline-block; width: 1ch; animation: dots 1.2s steps(4) infinite; }
+  @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+  .note { margin-top: auto; }
+
+  main { display: flex; flex-direction: column; min-width: 0; height: 100%; }
+  #thread { flex: 1; overflow: auto; padding: 40px clamp(20px, 6vw, 80px); }
+  .empty { max-width: 28em; margin: 12vh auto 0; color: var(--soft); }
+  .empty h2 { font-weight: 400; font-size: 32px; color: var(--ink); margin: 0 0 8px; }
+  .turn { max-width: 44em; margin: 0 auto 36px; }
+  .q { font-size: 22px; line-height: 1.3; margin: 0 0 12px; }
+  .a { border-left: 2px solid var(--accent); padding-left: 18px; white-space: pre-wrap; }
+  .a.wait { color: var(--soft); border-color: var(--line); }
+  .meta { margin-top: 8px; }
+  form.ask { display: flex; gap: 14px; padding: 18px clamp(20px, 6vw, 80px) 24px; border-top: 1px solid var(--line); background: var(--card); }
+  form.ask input { flex: 1; font-size: 18px; }
+  @media (max-width: 800px) {
+    #auth { grid-template-columns: 1fr; }
+    .hero { padding: 32px 24px; border: 0; border-bottom: 1px solid var(--line); }
+    .facts { margin-top: 24px; }
+    #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; min-height: 100%; }
+    aside { border-right: 0; border-bottom: 1px solid var(--line); }
+    main { height: 80vh; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<!-- ============ LOGIN / SIGNUP ============ -->
+<section id="auth">
+  <div class="hero">
+    <div class="trace" id="traceHero" aria-hidden="true"></div>
+    <div>
+      <div class="mono" style="margin-bottom:28px">An AI engineering project by Bhumi</div>
+      <h1>Ask your<br>documents.<br><em>Not</em> someone else's.</h1>
+      <p>Upload a file, ask a question, get an answer found in your text. Every company's data is walled off: the AI can only search what belongs to you.</p>
+    </div>
+    <div class="facts">
+      <div><b>89%</b><span class="mono">answer in top 5<br>55-question test</span></div>
+      <div><b>3</b><span class="mono">stage search<br>keyword + meaning + rerank</span></div>
+      <div><b>0</b><span class="mono">cross-company<br>leaks in tests</span></div>
+    </div>
+  </div>
+  <div class="formside">
+    <form class="card" id="authForm" autocomplete="on">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" id="tabLogin" aria-selected="true">Log in</button>
+        <button type="button" role="tab" id="tabSignup" aria-selected="false">New company</button>
+      </div>
+      <label id="companyRow" hidden><span class="mono">Company name</span><input type="text" id="company" minlength="2" maxlength="100" autocomplete="organization"></label>
+      <label><span class="mono">Email</span><input type="email" id="email" required autocomplete="email"></label>
+      <label><span class="mono">Password <span id="pwHint" hidden>(8+ characters)</span></span><input type="password" id="password" required maxlength="72" autocomplete="current-password"></label>
+      <button class="btn" id="authBtn">Log in</button>
+      <p class="err" id="authErr" role="alert"></p>
+    </form>
+  </div>
+</section>
+
+<!-- ============ APP ============ -->
+<section id="app" hidden>
+  <aside>
+    <div class="brand">Docu<em>Mind</em></div>
+    <div class="who">
+      <div><span class="mono">Workspace</span><strong id="whoCompany"></strong><span class="mono" id="whoEmail" style="text-transform:none"></span></div>
+      <button class="link" id="logout">Log out</button>
+    </div>
+    <div>
+      <div class="drop" id="drop" tabindex="0" role="button" aria-label="Upload a document">
+        Drop a file or click<small class="mono">.md or .txt, up to 1 MB</small>
+      </div>
+      <input type="file" id="file" accept=".md,.txt,text/plain,text/markdown" hidden>
+      <p class="err" id="upErr" role="alert"></p>
+    </div>
+    <div>
+      <div class="mono" style="margin-bottom:6px">Your documents</div>
+      <ul class="docs" id="docs"></ul>
+    </div>
+    <div class="note mono">Hybrid search, cross-encoder rerank, LangGraph agent, per-company filtering. Source on GitHub: Bhumi-dubey-16/docuMind-app</div>
+  </aside>
+  <main id="mainCol">
+    <div class="trace" id="traceMain" aria-hidden="true"></div>
+    <div id="thread">
+      <div class="empty" id="empty">
+        <h2>Nothing asked yet.</h2>
+        <p>Upload a document on the left, wait for it to say <span class="mono" style="color:var(--ok)">ready</span>, then ask something only that document can answer.</p>
+      </div>
+    </div>
+    <form class="ask" id="askForm">
+      <input type="text" id="question" placeholder="Ask a question…" maxlength="500" autocomplete="off" required>
+      <button class="btn" id="askBtn">Ask</button>
+    </form>
+  </main>
+</section>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const store = sessionStorage;              // cleared when the tab closes
+let token = store.getItem("token");
+let mode = "login";
+let pollTimer = null;
+
+// ---------- helpers ----------
+async function api(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (token) headers.Authorization = "Bearer " + token;
+  const res = await fetch(path, { ...options, headers });
+  if (res.status === 401 && token) { logout(); throw new Error("Session ended. Please log in again."); }
+  let data = null;
+  try { data = await res.json(); } catch (_) {}
+  if (!res.ok) {
+    let msg = data && data.detail;
+    if (Array.isArray(msg)) msg = msg.map(m => (m.loc ? m.loc[m.loc.length - 1] + ": " : "") + m.msg).join("; ");
+    throw new Error(msg || "Something went wrong (" + res.status + ")");
+  }
+  return data;
+}
+function companyFromToken(t) {
+  try { return JSON.parse(atob(t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).company_id; }
+  catch (_) { return null; }
+}
+
+// ---------- login / signup ----------
+function setMode(m) {
+  mode = m;
+  $("tabLogin").setAttribute("aria-selected", m === "login");
+  $("tabSignup").setAttribute("aria-selected", m === "signup");
+  $("companyRow").hidden = m === "login";
+  $("pwHint").hidden = m === "login";
+  $("company").required = m === "signup";
+  $("password").autocomplete = m === "login" ? "current-password" : "new-password";
+  $("authBtn").textContent = m === "login" ? "Log in" : "Create company";
+  $("authErr").textContent = "";
+}
+$("tabLogin").onclick = () => setMode("login");
+$("tabSignup").onclick = () => setMode("signup");
+
+$("authForm").onsubmit = async (e) => {
+  e.preventDefault();
+  $("authBtn").disabled = true; $("authErr").textContent = "";
+  try {
+    const body = { email: $("email").value.trim(), password: $("password").value };
+    if (mode === "signup") body.company = $("company").value.trim();
+    const data = await api(mode === "login" ? "/login" : "/signup", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    token = data.token;
+    store.setItem("token", token); store.setItem("email", body.email);
+    if (body.company) store.setItem("company", body.company);
+    $("password").value = "";
+    showApp();
+  } catch (err) { $("authErr").textContent = err.message; }
+  $("authBtn").disabled = false;
+};
+
+function logout() {
+  token = null; store.clear(); clearTimeout(pollTimer);
+  $("thread").querySelectorAll(".turn").forEach(n => n.remove());
+  $("empty").hidden = false;
+  $("app").hidden = true; $("auth").hidden = false;
+}
+$("logout").onclick = logout;
+
+// ---------- documents ----------
+function showApp() {
+  $("auth").hidden = true; $("app").hidden = false;
+  const id = companyFromToken(token);
+  $("whoCompany").textContent = store.getItem("company") || ("Company #" + id);
+  $("whoEmail").textContent = store.getItem("email") || "";
+  makeTrace($("traceMain"));   // measured now that the app is visible
+  loadDocs();
+}
+async function loadDocs() {
+  clearTimeout(pollTimer);
+  try {
+    const docs = await api("/documents");
+    const ul = $("docs"); ul.replaceChildren();
+    if (!docs.length) {
+      const li = document.createElement("li");
+      li.innerHTML = '<span class="mono">None yet. Company-wide handbook docs, if any, are searched too.</span>';
+      ul.append(li);
+    }
+    for (const d of docs) {
+      const li = document.createElement("li");
+      const name = document.createElement("span"); name.className = "name"; name.textContent = d.filename; name.title = d.filename;
+      const tag = document.createElement("span"); tag.className = "tag mono " + d.status; tag.textContent = d.status;
+      li.append(name, tag); ul.append(li);
+    }
+    if (docs.some(d => d.status === "uploaded" || d.status === "processing")) pollTimer = setTimeout(loadDocs, 2000);
+  } catch (_) {}
+}
+async function upload(file) {
+  $("upErr").textContent = "";
+  if (!file) return;
+  const form = new FormData(); form.append("file", file);
+  try { await api("/upload", { method: "POST", body: form }); loadDocs(); }
+  catch (err) { $("upErr").textContent = err.message; }
+}
+const drop = $("drop");
+drop.onclick = () => $("file").click();
+drop.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } };
+$("file").onchange = (e) => { upload(e.target.files[0]); e.target.value = ""; };
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); upload(e.dataTransfer.files[0]); };
+
+// ---------- ask ----------
+$("askForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const question = $("question").value.trim();
+  if (!question) return;
+  $("question").value = ""; $("askBtn").disabled = true; $("empty").hidden = true;
+
+  const turn = document.createElement("div"); turn.className = "turn";
+  const q = document.createElement("p"); q.className = "q"; q.textContent = question;
+  const a = document.createElement("div"); a.className = "a wait"; a.textContent = "Searching your documents…";
+  const meta = document.createElement("div"); meta.className = "meta mono";
+  turn.append(q, a, meta); $("thread").append(turn); turn.scrollIntoView({ behavior: "smooth", block: "end" });
+
+  const t0 = performance.now();
+  try {
+    const data = await api("/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) });
+    a.className = "a"; a.textContent = typeof data.answer === "string" ? data.answer : (data.answer && data.answer.answer) || JSON.stringify(data.answer);
+    meta.textContent = "answered in " + ((performance.now() - t0) / 1000).toFixed(1) + "s";
+  } catch (err) { a.className = "a wait"; a.textContent = err.message; }
+  $("askBtn").disabled = false; $("question").focus(); turn.scrollIntoView({ behavior: "smooth", block: "end" });
+};
+
+// ---------- background: a retrieval trace ----------
+// Rows look like the real pipeline's scores (vector, keyword, RRF). Every 1.6s a different few are "retrieved".
+function makeTrace(box) {
+  const sections = ["pto-policy", "expense-limits", "security-training", "oncall-rotation", "remote-work", "benefits",
+    "onboarding", "handbook/values", "incident-review", "hiring-process", "travel", "equipment", "code-review", "parental-leave"];
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const rows = [];
+  const n = Math.ceil(box.clientHeight / 20) + 1;
+  box.replaceChildren();
+  for (let i = 0; i < n; i++) {
+    const d = document.createElement("div");
+    d.textContent = ("chunk " + String(Math.floor(rnd(1, 1346))).padStart(4, "0") + "   vec " + rnd(.05, .92).toFixed(2) +
+      "   kw " + rnd(0, .8).toFixed(2) + "   rrf " + rnd(.008, .033).toFixed(4) + "   " + sections[Math.floor(rnd(0, sections.length))]).repeat(1);
+    box.append(d); rows.push(d);
+  }
+  const pick = () => { rows.forEach(r => r.classList.remove("hit")); for (let k = 0; k < 4; k++) rows[Math.floor(rnd(0, rows.length))].classList.add("hit"); };
+  pick();
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) setInterval(() => { if (box.offsetParent) pick(); }, 1600);
+}
+makeTrace($("traceHero")); makeTrace($("traceMain"));
+// the trace steps aside once there is a conversation
+new MutationObserver(() => $("mainCol").classList.toggle("talking", !!$("thread").querySelector(".turn")))
+  .observe($("thread"), { childList: true });
+
+if (token) showApp();
+</script>
+</body>
+</html>
