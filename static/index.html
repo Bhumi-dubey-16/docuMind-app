@@ -102,7 +102,11 @@
   .empty h2 { font-weight: 400; font-size: 32px; color: var(--ink); margin: 0 0 8px; }
   .turn { max-width: 44em; margin: 0 auto 36px; }
   .q { font-size: 22px; line-height: 1.3; margin: 0 0 12px; }
-  .a { border-left: 2px solid var(--accent); padding-left: 18px; white-space: pre-wrap; }
+  .a { border-left: 2px solid var(--accent); padding-left: 18px; }
+  .a p { margin: 0 0 .6em; }
+  .a ul { margin: .1em 0 .6em; padding-left: 1.2em; }
+  .a li { margin: .25em 0; }
+  .a > :last-child { margin-bottom: 0; }
   .a.wait { color: var(--soft); border-color: var(--line); }
   .meta { margin-top: 8px; }
   form.ask { display: flex; gap: 14px; padding: 18px clamp(20px, 6vw, 80px) 24px; border-top: 1px solid var(--line); background: var(--card); }
@@ -297,6 +301,30 @@ drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
 drop.ondragleave = () => drop.classList.remove("over");
 drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); upload(e.dataTransfer.files[0]); };
 
+// ---------- showing answers: a tiny formatter that only ever creates text nodes (never HTML) ----------
+function inline(node, s) {
+  for (const part of s.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g)) {
+    if (/^\*\*[^*]+\*\*$/.test(part)) { const b = document.createElement("strong"); b.textContent = part.slice(2, -2); node.append(b); }
+    else if (/^\*[^*]+\*$/.test(part)) { const i = document.createElement("em"); i.textContent = part.slice(1, -1); node.append(i); }
+    else if (part) node.append(part);
+  }
+}
+function renderAnswer(el, text) {
+  el.replaceChildren();
+  let list = null;
+  for (const line of text.split("\n")) {
+    const bullet = line.match(/^\s*[*-]\s+(.*)$/);
+    if (bullet) {
+      if (!list) { list = document.createElement("ul"); el.append(list); }
+      const li = document.createElement("li"); inline(li, bullet[1]); list.append(li);
+      continue;
+    }
+    list = null;
+    if (!line.trim()) continue;
+    const p = document.createElement("p"); inline(p, line); el.append(p);
+  }
+}
+
 // ---------- ask ----------
 $("askForm").onsubmit = async (e) => {
   e.preventDefault();
@@ -342,7 +370,7 @@ $("askForm").onsubmit = async (e) => {
         if (kind === "problem") throw new Error(JSON.parse(data));
         if (kind === "message") {
           if (first === null) first = performance.now() - t0;
-          text += JSON.parse(data); a.textContent = text;
+          text += JSON.parse(data); renderAnswer(a, text);
           turn.scrollIntoView({ block: "end" });
         }
       }

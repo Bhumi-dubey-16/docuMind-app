@@ -2,20 +2,23 @@
 
 [![tests](https://github.com/Bhumi-dubey-16/docuMind-app/actions/workflows/tests.yml/badge.svg)](https://github.com/Bhumi-dubey-16/docuMind-app/actions/workflows/tests.yml)
 
-A question-answering assistant for company documents. It searches the documents, answers from what it finds, names its sources, and is instructed to say "I don't know" when they don't hold the answer.
+Ask questions about your company's documents. DocuMind searches them, answers only from what it finds, names its sources, and says "I don't know" when the documents don't hold the answer. Each company can only search its own documents, and personal details such as emails and phone numbers are hidden in answers.
 
-The current test set is 33 pages of the [GitLab handbook](https://handbook.gitlab.com/). DocuMind grew out of [GoAified](https://github.com/Bhumi-dubey-16/goaified), a smaller HR and IT helper, and is under active development.
+It grew out of [GoAified](https://github.com/Bhumi-dubey-16/goaified), a smaller HR and IT helper. The sample data is 33 pages of the [GitLab handbook](https://handbook.gitlab.com/).
+
+![DocuMind answering a question about time off](assets/app.png)
 
 ## Features
 
-- **Login:** passwords stored as bcrypt hashes, and `/ask` needs a signed token
-- **Upload your own documents:** `.md` and `.txt` files are checked, split and indexed in the background, and searchable by your company only
-- **Separate companies:** search and employee records only return the asking company's data, with tests that check it
-- **Two-way search:** by meaning and by matching words, followed by a second model that re-ranks the results
-- **Answers with sources** drawn from the retrieved text
-- **Record lookup:** leave balances and support tickets from a sample database, through read-only access
-- **Safety checks:** refuses obvious prompt-injection attempts and off-topic questions, and hides emails, phone numbers and ID numbers in answers
-- **Automated tests** that run on every push, with the AI replaced by fakes
+- **Web interface and API.** A one-page interface served by the app itself, on top of a FastAPI backend with generated docs at `/docs`.
+- **Streaming answers.** Words appear as they are written. A hold-back filter keeps personal details from slipping out when they are split across pieces.
+- **Accounts and separate companies.** Passwords are stored as bcrypt hashes and requests carry a signed token. The company comes from the token, never from the user or the AI, and every search and record lookup is filtered by it. Tests check that one company cannot see another's data, including through the AI.
+- **Upload your own documents.** `.md` and `.txt` files are validated, split and indexed in the background, and searchable by your company only.
+- **Hybrid search.** Meaning (vector) and keywords (Postgres full-text), merged and then re-ranked by a second model. See the measurements below.
+- **Record lookup.** Leave balances, tickets and employee details from a sample database, through a tool server with read-only database access.
+- **Safety checks.** Obvious prompt-injection attempts and off-topic questions are refused, and emails, phone numbers and ID numbers are hidden.
+- **Rate limits** on login and signup.
+- **Docker image** and compose file, and 35 automated tests that run on every push with the AI replaced by fakes.
 
 ## How it works
 
@@ -29,14 +32,16 @@ flowchart LR
     S --> A
     D --> A
     A --> H[Hide personal details]
-    H --> O[Answer]
+    H --> O[Answer, streamed]
 ```
 
-Document search works in three steps:
+Document search has three steps:
 
 1. Retrieve candidates by meaning (vector search) and by keywords (Postgres full-text search).
 2. Merge the two ranked lists with reciprocal rank fusion.
-3. Re-rank the best 30 with a cross-encoder and keep the top 5.
+3. Re-rank the best candidates with a cross-encoder and keep the top 5.
+
+The agent decides whether to search the documents or look up a record, and its tool calls always carry the company from the login token.
 
 ## Search quality
 
@@ -51,8 +56,6 @@ Measured on 55 hand-written questions, each answered by one handbook section.
 | **Hybrid + re-ranking (used)** | **35 / 55** | **89%** | **0.751** | 154 ms |
 
 MRR (mean reciprocal rank) scores how high the correct section appears; 1.0 means always first.
-
-Findings:
 
 - Re-ranking gave most of the gain, at the cost of slower searches.
 - Changing the chunk size (300 to 1000 characters) made little difference.
@@ -70,7 +73,7 @@ Requirements: Docker, [uv](https://docs.astral.sh/uv/) and a [Groq](https://cons
 2. Start the database and create the tables:
 
    ```bash
-   docker-compose up -d
+   docker-compose up -d db
    docker-compose exec -T db psql -U documind -v ON_ERROR_STOP=1 < sql/schema.sql
    docker-compose exec -T db psql -U documind -v ON_ERROR_STOP=1 < sql/seed.sql
    docker-compose exec -T db sh -c 'psql -U documind -v ON_ERROR_STOP=1 -v pw="$READONLY_PASSWORD"' < sql/readonly.sql
@@ -84,24 +87,30 @@ Requirements: Docker, [uv](https://docs.astral.sh/uv/) and a [Groq](https://cons
    uv run ingest.py sample_docs/acme "Acme Corp"   # a second company, to check the two stay apart
    ```
 
-4. Start the API and open http://127.0.0.1:8000/docs
+4. Start the app, either in Docker or directly:
 
    ```bash
-   uv run uvicorn main:app
+   docker-compose up -d --build app    # the image is about 2 GB; the first build takes a few minutes
    ```
 
-Sign up with `POST /signup`, then press **Authorize** on the docs page and paste the token. To add a user to the sample company:
+   ```bash
+   uv run uvicorn main:app             # without Docker
+   ```
+
+5. Open http://127.0.0.1:8000 for the interface, or http://127.0.0.1:8000/docs for the API.
+
+Create a company with **New company** on the login page (or `POST /signup`). To add a user to an existing company such as the sample one:
 
 ```bash
 uv run add_user.py GitLab you@example.com
 ```
 
-Upload a document with `POST /upload` (a `.md` or `.txt` file, 1 MB at most) and follow it with `GET /documents`: its status goes from `uploaded` to `processing` to `ready`. Once it is `ready`, questions can use it.
+Upload a `.md` or `.txt` file (1 MB at most). Its status goes from `uploaded` to `processing` to `ready`, and questions can use it once it is `ready`.
 
 Run the tests (no database or API key needed):
 
 ```bash
-uv run --with pytest python -m pytest -q
+uv run --with pytest --with httpx python -m pytest -q
 ```
 
 Measure search quality again:
@@ -110,13 +119,26 @@ Measure search quality again:
 uv run python eval/compare.py
 ```
 
+## Security notes
+
+- Secrets are read from the environment. None are stored in the repository or in the Docker image.
+- The tool server runs as a separate process with a read-only database login, and receives only that login's URL.
+- Uploaded file names are reduced to a plain name, uploads are size-limited, and answers are shown as plain text in the page, never as HTML.
+- Login allows 5 wrong passwords per email and 20 per address in 10 minutes, and signup allows 5 new companies per address per hour.
+- Login failures give the same message and take the same time for unknown emails and wrong passwords.
+
+## Running it online
+
+The app is Dockerized, and the database can be hosted: it was run against a free Neon Postgres with pgvector, using the same schema, seed data and chunks as the local one. There is no public deployment. The app loads two search models into memory, and the free container hosts I looked at either charge for Docker apps (Hugging Face Spaces did) or offer too little memory for that. The same image runs on any paid container host.
+
 ## Limitations
 
 - Vague questions can get a guessed answer (for example, "who is the manager?").
-- No limit on repeated login attempts.
-- Uploads accept only `.md` and `.txt` files, and there is no way to delete one yet.
-- Unfinished uploads are resumed when the server restarts. This is only safe with one server; several servers would need a job queue.
-- No hosted version yet.
+- Whether a question is on topic is judged by an AI check, so it can be wrong on unusual questions.
+- Streaming makes long answers appear sooner, but the first words still wait for the search and any record lookup: about 2 seconds for a simple question and up to 7 seconds when the agent searches several times.
+- Rate limits and the restart recovery for unfinished uploads are kept per server process. With several servers they would need a shared store and a job queue.
+- Uploads accept only `.md` and `.txt` files, there is no way to delete one yet, and uploaded files live on the server's disk (a volume in the compose file).
+- Not load-tested.
 - The evaluation set is small and written by one person.
 
 ## Credit
