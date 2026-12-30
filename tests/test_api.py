@@ -28,3 +28,18 @@ def test_hiding_number(monkeypatch):
     response = client.post("/ask", json={"question": "call 7896783846 "})
 
     assert response.json() == {"answer": "call [hidden]"}
+
+def test_ask_stream_sends_pieces_then_done(monkeypatch):
+    import main
+    monkeypatch.setattr(main, "safe_ask_stream", lambda question, company_id: iter(["Hello ", "world"]))
+    response = client.post("/ask/stream", json={"question": "hi"})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert 'data: "Hello "' in response.text and 'data: "world"' in response.text
+    assert response.text.rstrip().endswith("event: done\ndata: {}")
+
+
+def test_ask_stream_needs_login():
+    from main import app
+    app.dependency_overrides.clear()
+    assert client.post("/ask/stream", json={"question": "hi"}).status_code == 401

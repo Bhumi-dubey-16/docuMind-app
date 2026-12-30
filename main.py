@@ -4,12 +4,13 @@ import threading
 from pathlib import Path
 
 from fastapi import Depends, FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
-from guardrails import safe_ask
+from guardrails import safe_ask, safe_ask_stream
 from auth import current_user, router
 from documents import router as documents_router
 from processing import resume_unfinished
+import json
 import logging
 import time
 
@@ -42,3 +43,21 @@ def ask(body: Question, user: dict = Depends(current_user)):
     seconds = time.perf_counter() - start    # time now minus start time
     log.info("took %.2f seconds",seconds)      # write it down
     return {"answer":answer }
+
+
+@app.post("/ask/stream")
+def ask_stream(body: Question, user: dict = Depends(current_user)):
+    """Like /ask, but the answer arrives in pieces (server-sent events) as it is written."""
+    company_id = user["company_id"]   # read before streaming starts
+
+    def events():
+        try:
+            for piece in safe_ask_stream(body.question, company_id):
+                yield f"data: {json.dumps(piece)}\n\n"
+        except Exception:
+            log.exception("streaming answer failed")
+            yield f"event: problem\ndata: {json.dumps('Something went wrong. Please try again.')}\n\n"
+        yield "event: done\ndata: {}\n\n"
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

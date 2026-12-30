@@ -311,10 +311,44 @@ $("askForm").onsubmit = async (e) => {
   turn.append(q, a, meta); $("thread").append(turn); turn.scrollIntoView({ behavior: "smooth", block: "end" });
 
   const t0 = performance.now();
+  let first = null;
   try {
-    const data = await api("/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) });
-    a.className = "a"; a.textContent = typeof data.answer === "string" ? data.answer : (data.answer && data.answer.answer) || JSON.stringify(data.answer);
-    meta.textContent = "answered in " + ((performance.now() - t0) / 1000).toFixed(1) + "s";
+    const res = await fetch("/ask/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ question }),
+    });
+    if (res.status === 401) { logout(); throw new Error("Session ended. Please log in again."); }
+    if (!res.ok) {
+      let detail = ""; try { detail = (await res.json()).detail; } catch (_) {}
+      throw new Error(detail || "Something went wrong (" + res.status + ")");
+    }
+    // Server-sent events: messages separated by a blank line, each with "event:" and "data:" lines
+    const reader = res.body.getReader(), decoder = new TextDecoder();
+    let buffer = "", text = "";
+    a.className = "a"; a.textContent = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let end;
+      while ((end = buffer.indexOf("\n\n")) >= 0) {
+        const raw = buffer.slice(0, end); buffer = buffer.slice(end + 2);
+        let kind = "message", data = "";
+        for (const line of raw.split("\n")) {
+          if (line.startsWith("event:")) kind = line.slice(6).trim();
+          if (line.startsWith("data:")) data += line.slice(5).trim();
+        }
+        if (kind === "problem") throw new Error(JSON.parse(data));
+        if (kind === "message") {
+          if (first === null) first = performance.now() - t0;
+          text += JSON.parse(data); a.textContent = text;
+          turn.scrollIntoView({ block: "end" });
+        }
+      }
+    }
+    const total = (performance.now() - t0) / 1000;
+    meta.textContent = "first words in " + ((first || 0) / 1000).toFixed(1) + "s, finished in " + total.toFixed(1) + "s";
   } catch (err) { a.className = "a wait"; a.textContent = err.message; }
   $("askBtn").disabled = false; $("question").focus(); turn.scrollIntoView({ behavior: "smooth", block: "end" });
 };

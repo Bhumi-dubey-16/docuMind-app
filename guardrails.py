@@ -1,6 +1,6 @@
 import os
 import re
-from agent import run_agent
+from agent import run_agent, stream_agent
 
 from dotenv import load_dotenv
 from groq import Groq
@@ -41,6 +41,45 @@ def hide_personal_details(text):
     for name, pattern in PERSONAL_PATTERNS:
         text = re.sub(pattern, "[hidden]", text)
     return text
+
+
+class Redactor:
+    """Hides personal details in text that arrives in small pieces.
+
+    A phone number or email can be split across pieces, so the last 3 words are held back
+    until more text arrives. The longest thing we hide (+91 98765 43210) is 3 words long.
+    """
+
+    HOLD_WORDS = 3
+
+    def __init__(self):
+        self.text = ""   # everything received so far, unedited
+        self.sent = 0    # how much of it has been released
+
+    def feed(self, piece):
+        self.text += piece
+        return self._release(self._safe_cut())
+
+    def finish(self):
+        return self._release(len(self.text))
+
+    def _safe_cut(self):
+        words = list(re.finditer(r"\S+", self.text))
+        cut = words[-self.HOLD_WORDS].start() if len(words) >= self.HOLD_WORDS else 0
+        moved = True
+        while moved:   # never cut through the middle of something that will be hidden
+            moved = False
+            for _, pattern in PERSONAL_PATTERNS:
+                for match in re.finditer(pattern, self.text):
+                    if match.start() < cut < match.end():
+                        cut = match.start()
+                        moved = True
+        return max(cut, self.sent)
+
+    def _release(self, cut):
+        piece = hide_personal_details(self.text[self.sent:cut])
+        self.sent = cut
+        return piece
 
 
 class Verdict(BaseModel):
@@ -124,3 +163,26 @@ if __name__ == "__main__":
         "Who won the last cricket World Cup?",
     ]:
         print(question, "\n  →", safe_ask(question, 1), "\n")
+
+
+def safe_ask_stream(question, company_id):
+    """Same checks as safe_ask, but yields the answer in pieces as it is written."""
+    if looks_like_attack(question):
+        yield REFUSE_ATTACK
+        return
+    verdict = ai_check(question)
+    if verdict == "attack":
+        yield REFUSE_ATTACK
+        return
+    if verdict == "off_topic":
+        yield REFUSE_OFF_TOPIC
+        return
+
+    redactor = Redactor()
+    for piece in stream_agent(question, company_id):
+        safe = redactor.feed(piece)
+        if safe:
+            yield safe
+    rest = redactor.finish()
+    if rest:
+        yield rest

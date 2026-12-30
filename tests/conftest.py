@@ -14,6 +14,7 @@ os.environ["JWT_SECRET"] = "test-secret-only-used-by-the-tests-0123456789"
 
 fake_agent = types.ModuleType("agent")
 fake_agent.run_agent = lambda question, company_id: "Fake answer"
+fake_agent.stream_agent = lambda question, company_id: iter(["Fake ", "answer"])
 sys.modules["agent"] = fake_agent
 
 
