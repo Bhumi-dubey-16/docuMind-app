@@ -9,6 +9,7 @@ The current test set is 33 pages of the [GitLab handbook](https://handbook.gitla
 ## Features
 
 - **Login:** passwords stored as bcrypt hashes, and `/ask` needs a signed token
+- **Separate companies:** search and employee records only return the asking company's data, with tests that check it
 - **Two-way search:** by meaning and by matching words, followed by a second model that re-ranks the results
 - **Answers with sources** drawn from the retrieved text
 - **Record lookup:** leave balances and support tickets from a sample database, through read-only access
@@ -109,7 +110,6 @@ uv run python eval/compare.py
 ## Limitations
 
 - Vague questions can get a guessed answer (for example, "who is the manager?").
-- Company data is not separated in search yet: any logged-in user can read the sample documents.
 - No limit on repeated login attempts.
 - No document upload and no hosted version yet.
 - The evaluation set is small and written by one person.

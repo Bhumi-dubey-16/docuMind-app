@@ -4,6 +4,13 @@ create table companies(
   company_id bigint generated always as identity  primary key,
   name text not null unique
 );
+create table documents(
+  document_id bigint generated always as identity primary key,
+  company_id bigint not null references companies(company_id),
+  filename text not null,
+  status text not null default 'uploaded'
+    check (status in ('uploaded', 'processing', 'ready', 'failed'))
+);
 create table employees(
   emp_id  text primary key,
   name    text not null,
@@ -38,5 +45,7 @@ create table chunks(
   section text not null,
   content text not null,
   embedding vector(384) not null,
-  company_id BIGINT NOT NULL DEFAULT 1 REFERENCES companies(company_id)
+  company_id BIGINT NOT NULL DEFAULT 1 REFERENCES companies(company_id),
+  -- set for uploaded documents; empty for the handbook pages loaded by ingest.py
+  document_id bigint references documents(document_id) on delete cascade
 );

@@ -1,15 +1,28 @@
+from contextlib import asynccontextmanager
+import threading
+
 from fastapi import Depends, FastAPI
 from pydantic import BaseModel
 from guardrails import safe_ask
 from auth import current_user, router
+from documents import router as documents_router
+from processing import resume_unfinished
 import logging
 import time
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("documind")
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(app):
+    # On start-up, finish any uploads a crash left half-done. A thread, so start-up is not delayed.
+    threading.Thread(target=resume_unfinished, daemon=True).start()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 app.include_router(router)    # adds /signup and /login
+app.include_router(documents_router)    # adds /upload
 
 class Question(BaseModel):
     question: str

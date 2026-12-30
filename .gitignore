@@ -9,3 +9,6 @@ score.py
 eval/make_headings.py
 eval/headings.md
 eval/questions_resolved.csv
+
+# files users upload
+uploads/
