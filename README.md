@@ -9,6 +9,7 @@ The current test set is 33 pages of the [GitLab handbook](https://handbook.gitla
 ## Features
 
 - **Login:** passwords stored as bcrypt hashes, and `/ask` needs a signed token
+- **Upload your own documents:** `.md` and `.txt` files are checked, split and indexed in the background, and searchable by your company only
 - **Separate companies:** search and employee records only return the asking company's data, with tests that check it
 - **Two-way search:** by meaning and by matching words, followed by a second model that re-ranks the results
 - **Answers with sources** drawn from the retrieved text
@@ -95,6 +96,8 @@ Sign up with `POST /signup`, then press **Authorize** on the docs page and paste
 uv run add_user.py GitLab you@example.com
 ```
 
+Upload a document with `POST /upload` (a `.md` or `.txt` file, 1 MB at most) and follow it with `GET /documents`: its status goes from `uploaded` to `processing` to `ready`. Once it is `ready`, questions can use it.
+
 Run the tests (no database or API key needed):
 
 ```bash
@@ -111,7 +114,9 @@ uv run python eval/compare.py
 
 - Vague questions can get a guessed answer (for example, "who is the manager?").
 - No limit on repeated login attempts.
-- No document upload and no hosted version yet.
+- Uploads accept only `.md` and `.txt` files, and there is no way to delete one yet.
+- Unfinished uploads are resumed when the server restarts. This is only safe with one server; several servers would need a job queue.
+- No hosted version yet.
 - The evaluation set is small and written by one person.
 
 ## Credit
